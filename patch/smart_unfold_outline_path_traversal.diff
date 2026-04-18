@@ -1,0 +1,69 @@
+--- a/src/servers/mcp-server.ts
++++ b/src/servers/mcp-server.ts
+@@ Description: Path traversal fix for smart_unfold and smart_outline MCP tools
+@@ Affected: claude-mem v12.2.0 and earlier
+@@ File: plugin/scripts/mcp-server.cjs (compiled) or src/servers/mcp-server.ts (source)
+
+=== smart_unfold handler ===
+
+BEFORE (vulnerable):
+
+  handler: async (args: any) => {
+    const filePath = resolve(args.file_path);
+    const content = await readFile(filePath, 'utf-8');
+    const unfolded = unfoldSymbol(content, filePath, args.symbol_name);
+    // ...
+  }
+
+AFTER (patched):
+
+  handler: async (args: any) => {
+    const filePath = resolve(args.file_path);
++   const cwd = resolve(process.cwd());
++   if (!filePath.startsWith(cwd + sep) && filePath !== cwd) {
++     throw new Error(`Path traversal blocked: ${filePath} is outside ${cwd}`);
++   }
+    const content = await readFile(filePath, 'utf-8');
+    const unfolded = unfoldSymbol(content, filePath, args.symbol_name);
+    // ...
+  }
+
+
+=== smart_outline handler ===
+
+BEFORE (vulnerable):
+
+  handler: async (args: any) => {
+    const filePath = resolve(args.file_path);
+    const content = await readFile(filePath, 'utf-8');
+    const parsed = parseFile(content, filePath);
+    // ...
+  }
+
+AFTER (patched):
+
+  handler: async (args: any) => {
+    const filePath = resolve(args.file_path);
++   const cwd = resolve(process.cwd());
++   if (!filePath.startsWith(cwd + sep) && filePath !== cwd) {
++     throw new Error(`Path traversal blocked: ${filePath} is outside ${cwd}`);
++   }
+    const content = await readFile(filePath, 'utf-8');
+    const parsed = parseFile(content, filePath);
+    // ...
+  }
+
+
+=== Minified (mcp-server.cjs) string replacements ===
+
+FIND #1 (smart_unfold):
+handler:async t=>{let e=(0,Fr.resolve)(t.file_path),r=await(0,gm.readFile)(e,"utf-8"),n=gb(r,e,t.symbol_name)
+
+REPLACE #1:
+handler:async t=>{let e=(0,Fr.resolve)(t.file_path),_cwd=(0,Fr.resolve)(process.cwd());if(!e.startsWith(_cwd+Fr.sep)&&e!==_cwd)throw new Error("Path traversal blocked: "+e+" is outside "+_cwd);let r=await(0,gm.readFile)(e,"utf-8"),n=gb(r,e,t.symbol_name)
+
+FIND #2 (smart_outline):
+handler:async t=>{let e=(0,Fr.resolve)(t.file_path),r=await(0,gm.readFile)(e,"utf-8"),n=tc(r,e);return n.symbols.length>0
+
+REPLACE #2:
+handler:async t=>{let e=(0,Fr.resolve)(t.file_path),_cwd=(0,Fr.resolve)(process.cwd());if(!e.startsWith(_cwd+Fr.sep)&&e!==_cwd)throw new Error("Path traversal blocked: "+e+" is outside "+_cwd);let r=await(0,gm.readFile)(e,"utf-8"),n=tc(r,e);return n.symbols.length>0
