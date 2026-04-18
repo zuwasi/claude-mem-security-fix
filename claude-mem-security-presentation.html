@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Claude-Mem Security Advisory — Engineering Software Lab</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Orbitron:wght@400;700;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0a0a0f;--surface:#111118;--card:#181822;
+  --cyan:#00FFEE;--blue:#0077FF;--purple:#9D00FF;--green:#ADFF2F;
+  --red:#FF3B5C;--orange:#FF8C00;--yellow:#FFD700;
+  --text:#e8e8f0;--muted:#8888aa;
+  --glow-cyan:0 0 10px #00FFEE,0 0 30px rgba(0,255,238,.15);
+  --glow-red:0 0 10px #FF3B5C,0 0 30px rgba(255,59,92,.15);
+  --glow-green:0 0 10px #ADFF2F,0 0 30px rgba(173,255,47,.15);
+  --glow-purple:0 0 10px #9D00FF,0 0 30px rgba(157,0,255,.15);
+}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-serif}
+.deck{display:flex;height:100vh;transition:transform .5s cubic-bezier(.4,0,.2,1)}
+.slide{min-width:100vw;height:100vh;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:clamp(24px,4vw,80px);position:relative;overflow:hidden}
+.slide::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 0%,rgba(0,119,255,.06) 0%,transparent 70%);pointer-events:none}
+
+/* Navigation */
+.nav-btn{position:fixed;top:50%;transform:translateY(-50%);width:clamp(36px,4vw,56px);height:clamp(36px,4vw,56px);border-radius:50%;border:1.5px solid rgba(0,255,238,.3);background:rgba(17,17,24,.85);color:var(--cyan);font-size:clamp(18px,2vw,28px);cursor:pointer;z-index:100;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(8px);transition:all .25s}
+.nav-btn:hover{background:rgba(0,255,238,.12);border-color:var(--cyan);box-shadow:var(--glow-cyan)}
+#prev{left:clamp(8px,1.5vw,20px)}
+#next{right:clamp(8px,1.5vw,20px)}
+.nav-btn.hidden{opacity:0;pointer-events:none}
+
+/* Progress */
+.progress{position:fixed;bottom:0;left:0;height:3px;background:linear-gradient(90deg,var(--cyan),var(--blue),var(--purple));transition:width .4s;z-index:100}
+.counter{position:fixed;bottom:12px;right:20px;font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--muted);z-index:100}
+
+/* Swipe hint */
+.swipe-hint{position:fixed;bottom:50px;left:50%;transform:translateX(-50%);color:var(--muted);font-size:14px;animation:swipeAnim 2s ease-in-out infinite;z-index:100;white-space:nowrap}
+@keyframes swipeAnim{0%,100%{opacity:.4;transform:translateX(-50%)}50%{opacity:.9;transform:translateX(-45%)}}
+
+/* Typography */
+h1{font-family:'Orbitron',sans-serif;font-size:clamp(28px,4.5vw,64px);font-weight:900;letter-spacing:-.5px;line-height:1.1;text-align:center}
+h2{font-family:'Orbitron',sans-serif;font-size:clamp(22px,3vw,44px);font-weight:700;line-height:1.2;text-align:center;margin-bottom:clamp(16px,2vw,32px)}
+h3{font-size:clamp(16px,2vw,28px);font-weight:700;margin-bottom:12px}
+p,.desc{font-size:clamp(13px,1.4vw,20px);line-height:1.6;color:var(--text);max-width:900px;text-align:center}
+.muted{color:var(--muted)}
+.small{font-size:clamp(11px,1.1vw,15px);color:var(--muted)}
+
+/* Colors */
+.cyan{color:var(--cyan)}.blue{color:var(--blue)}.purple{color:var(--purple)}.green{color:var(--green)}.red{color:var(--red)}.orange{color:var(--orange)}.yellow{color:var(--yellow)}
+.glow-cyan{text-shadow:var(--glow-cyan)}.glow-red{text-shadow:var(--glow-red)}.glow-green{text-shadow:var(--glow-green)}
+
+/* Cards */
+.card{background:var(--card);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:clamp(16px,2vw,28px);width:100%;max-width:900px}
+.card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:clamp(12px,1.5vw,20px);width:100%;max-width:1100px}
+.severity-card{background:var(--card);border-radius:12px;padding:clamp(14px,1.5vw,24px);border-left:4px solid}
+.severity-card.critical{border-left-color:var(--red)}
+.severity-card.medium{border-left-color:var(--orange)}
+.severity-card.low{border-left-color:var(--yellow)}
+.severity-card.fixed{border-left-color:var(--green)}
+
+/* Table */
+table{border-collapse:collapse;width:100%;max-width:1000px;font-size:clamp(12px,1.2vw,16px)}
+th{background:rgba(0,255,238,.08);color:var(--cyan);text-align:left;padding:clamp(8px,1vw,14px);font-weight:600;border-bottom:1.5px solid rgba(0,255,238,.2)}
+td{padding:clamp(8px,1vw,14px);border-bottom:1px solid rgba(255,255,255,.04);vertical-align:top}
+tr:hover td{background:rgba(0,119,255,.04)}
+
+/* Code */
+code{font-family:'JetBrains Mono',monospace;font-size:clamp(11px,1.1vw,15px);background:rgba(0,255,238,.06);padding:2px 8px;border-radius:4px;color:var(--cyan)}
+pre{background:var(--surface);border:1px solid rgba(255,255,255,.06);border-radius:10px;padding:clamp(12px,1.5vw,24px);overflow-x:auto;font-family:'JetBrains Mono',monospace;font-size:clamp(11px,1.1vw,14px);line-height:1.7;max-width:950px;width:100%;color:var(--text)}
+.line-add{color:var(--green)}.line-rem{color:var(--red);opacity:.6}
+
+/* Tags */
+.tag{display:inline-block;padding:3px 12px;border-radius:20px;font-size:clamp(10px,1vw,13px);font-weight:600;letter-spacing:.3px}
+.tag-red{background:rgba(255,59,92,.12);color:var(--red);border:1px solid rgba(255,59,92,.25)}
+.tag-orange{background:rgba(255,140,0,.12);color:var(--orange);border:1px solid rgba(255,140,0,.25)}
+.tag-green{background:rgba(173,255,47,.12);color:var(--green);border:1px solid rgba(173,255,47,.25)}
+.tag-cyan{background:rgba(0,255,238,.1);color:var(--cyan);border:1px solid rgba(0,255,238,.2)}
+.tag-purple{background:rgba(157,0,255,.12);color:var(--purple);border:1px solid rgba(157,0,255,.25)}
+
+/* Logo */
+.esl-logo{height:clamp(50px,8vw,100px);margin-bottom:clamp(12px,2vw,28px);filter:drop-shadow(0 0 20px rgba(0,119,255,.3))}
+.esl-logo-sm{height:clamp(30px,4vw,50px);position:fixed;top:16px;left:20px;z-index:100;filter:drop-shadow(0 0 10px rgba(0,119,255,.2));opacity:.7}
+
+/* Badge */
+.risk-badge{display:inline-flex;align-items:center;gap:8px;padding:8px 24px;border-radius:8px;font-family:'Orbitron',sans-serif;font-weight:700;font-size:clamp(16px,2vw,28px);letter-spacing:1px}
+.risk-high{background:rgba(255,59,92,.12);border:2px solid var(--red);color:var(--red);box-shadow:var(--glow-red)}
+
+/* Timeline */
+.timeline{position:relative;padding-left:28px;max-width:850px;width:100%}
+.timeline::before{content:'';position:absolute;left:8px;top:0;bottom:0;width:2px;background:linear-gradient(to bottom,var(--cyan),var(--blue),var(--purple))}
+.tl-item{position:relative;margin-bottom:clamp(14px,1.5vw,22px);padding-left:20px}
+.tl-item::before{content:'';position:absolute;left:-24px;top:6px;width:12px;height:12px;border-radius:50%;border:2px solid var(--cyan);background:var(--bg)}
+.tl-item.fixed::before{background:var(--green);border-color:var(--green)}
+.tl-item.open::before{background:var(--red);border-color:var(--red)}
+.tl-date{font-family:'JetBrains Mono',monospace;font-size:clamp(10px,1vw,13px);color:var(--muted);margin-bottom:2px}
+.tl-text{font-size:clamp(12px,1.2vw,16px)}
+
+/* Responsive stacking */
+@media(max-width:700px){
+  .card-grid{grid-template-columns:1fr}
+  table{font-size:11px}
+  th,td{padding:6px 8px}
+}
+
+/* Animations */
+@keyframes fadeUp{from{opacity:0;transform:translateY(30px)}to{opacity:1;transform:translateY(0)}}
+.slide.active > *{animation:fadeUp .6s ease-out both}
+.slide.active > *:nth-child(2){animation-delay:.1s}
+.slide.active > *:nth-child(3){animation-delay:.2s}
+.slide.active > *:nth-child(4){animation-delay:.3s}
+.slide.active > *:nth-child(5){animation-delay:.35s}
+.slide.active > *:nth-child(6){animation-delay:.4s}
+
+/* Pulse */
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+.pulse{animation:pulse 2s ease-in-out infinite}
+</style>
+</head>
+<body>
+
+<img src="ESL-AI-LOGOS.png" alt="ESL" class="esl-logo-sm">
+
+<div class="deck" id="deck">
+
+<!-- ==================== SLIDE 1: Title ==================== -->
+<div class="slide" style="background:radial-gradient(ellipse at 50% 40%,rgba(0,119,255,.1) 0%,transparent 60%)">
+  <img src="ESL-AI-LOGOS.png" alt="Engineering Software Lab" class="esl-logo">
+  <h1 style="margin-bottom:16px"><span class="red glow-red">Security Advisory</span></h1>
+  <h2 style="font-size:clamp(18px,2.5vw,36px);margin-bottom:20px">Claude-Mem: Unauthenticated<br>Local Memory API Exposure</h2>
+  <div class="risk-badge risk-high">⚠ OVERALL RISK: HIGH</div>
+  <p style="margin-top:24px" class="muted">Comprehensive Code Review of <code>thedotmack/claude-mem</code></p>
+  <p class="small" style="margin-top:8px">GitHub Issue <a href="https://github.com/thedotmack/claude-mem/issues/1251" style="color:var(--cyan)">#1251</a> · Opened Feb 26, 2026 by CheswickDEV · Rated <span class="red">HIGH</span> risk</p>
+  <p class="small" style="margin-top:4px">ESL Analysis &amp; Patch · April 2026</p>
+</div>
+
+<!-- ==================== SLIDE 2: What is claude-mem? ==================== -->
+<div class="slide">
+  <h2><span class="cyan">What is</span> claude-mem?</h2>
+  <p style="margin-bottom:24px">A third-party persistent memory plugin for <strong>Claude Code</strong> that captures, compresses, and reinjects session context across coding sessions.</p>
+  <div class="card-grid">
+    <div class="severity-card" style="border-left-color:var(--cyan)">
+      <h3>🧠 Memory Layer</h3>
+      <p class="small">Captures tool outputs, user prompts, code changes, and AI summaries. Stores them as searchable "observations" in SQLite + ChromaDB.</p>
+    </div>
+    <div class="severity-card" style="border-left-color:var(--blue)">
+      <h3>🔌 MCP Server</h3>
+      <p class="small">Exposes tools via Model Context Protocol: <code>search</code>, <code>timeline</code>, <code>smart_unfold</code>, <code>smart_outline</code>, <code>smart_search</code>, and corpus management.</p>
+    </div>
+    <div class="severity-card" style="border-left-color:var(--purple)">
+      <h3>🌐 Worker Daemon</h3>
+      <p class="small">Long-running Express HTTP API on port <strong>37777</strong> (bound to 127.0.0.1 by default). Handles data persistence, AI compression, and background processing.</p>
+    </div>
+    <div class="severity-card" style="border-left-color:var(--green)">
+      <h3>📊 Scale</h3>
+      <p class="small">62K+ GitHub stars · 5.2K forks · 2000+ commits · Single maintainer · AGPL-3.0 licensed · npm: v12.2.0</p>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== SLIDE 3: History / Timeline ==================== -->
+<div class="slide">
+  <h2><span class="purple">History</span> &amp; Timeline</h2>
+  <div class="timeline">
+    <div class="tl-item">
+      <div class="tl-date">2024 – Early 2025</div>
+      <div class="tl-text">claude-mem created by Alex Newman (<code>thedotmack</code>). Grows rapidly with Claude Code adoption.</div>
+    </div>
+    <div class="tl-item open">
+      <div class="tl-date">Dec 15, 2025</div>
+      <div class="tl-text"><span class="orange">Issue #324</span> — Worker fails to start on port 37777 on Windows. Reveals TOCTOU race conditions in startup.</div>
+    </div>
+    <div class="tl-item open">
+      <div class="tl-date">Early 2026</div>
+      <div class="tl-text"><span class="red">Issue #737</span> — Users report <strong>155 zombie processes / 51 GB RAM</strong>. Claude subprocesses not terminated properly.</div>
+    </div>
+    <div class="tl-item fixed">
+      <div class="tl-date">Feb 18, 2026</div>
+      <div class="tl-text"><span class="green">ProcessRegistry fix</span> — Orphan reaper, SIGKILL escalation, hard cap of 10 processes added.</div>
+    </div>
+    <div class="tl-item open">
+      <div class="tl-date">Feb 26, 2026</div>
+      <div class="tl-text"><span class="red">Issue #1251</span> — <strong>CheswickDEV opens comprehensive security audit</strong>. Rates project HIGH risk. Identifies 4 Critical/High, 6 Medium, 7 Low findings.</div>
+    </div>
+    <div class="tl-item fixed">
+      <div class="tl-date">Mar 16, 2026</div>
+      <div class="tl-text"><span class="green">Process Supervisor</span> added for unified lifecycle management (#1370).</div>
+    </div>
+    <div class="tl-item fixed">
+      <div class="tl-date">v12.1.0</div>
+      <div class="tl-text"><span class="green">CorpusStore path traversal prevention</span> — Proper alphanumeric validation + <code>startsWith</code> containment. But <strong>NOT</strong> applied to <code>smart_unfold</code> / <code>smart_outline</code>.</div>
+    </div>
+    <div class="tl-item open">
+      <div class="tl-date">Apr 18, 2026</div>
+      <div class="tl-text"><span class="red">v12.2.0 released</span> — Path traversal in MCP tools <strong>still unpatched</strong>. No auth added to HTTP API. DataCamp confirms issues "remain open."</div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== SLIDE 4: All Findings Overview ==================== -->
+<div class="slide">
+  <h2><span class="red">Audit Findings</span> Overview</h2>
+  <p style="margin-bottom:20px" class="muted">From Issue #1251 — 17 findings across Critical, Medium, and Low severity</p>
+  <table>
+    <tr><th>ID</th><th>Finding</th><th>Severity</th><th>CWE</th><th>Status</th></tr>
+    <tr><td><strong>C-1</strong></td><td>Path Traversal in <code>smart_unfold</code> / <code>smart_outline</code></td><td><span class="tag tag-red">CRITICAL</span></td><td>CWE-22</td><td><span class="red">OPEN</span></td></tr>
+    <tr><td><strong>C-2</strong></td><td>Entire HTTP API has no authentication</td><td><span class="tag tag-red">HIGH</span></td><td>—</td><td><span class="red">OPEN</span></td></tr>
+    <tr><td><strong>C-3</strong></td><td>Network exposure when host set to <code>0.0.0.0</code></td><td><span class="tag tag-red">HIGH</span></td><td>CWE-668</td><td><span class="red">OPEN</span></td></tr>
+    <tr><td><strong>C-4</strong></td><td>API keys exposed via <code>GET /api/settings</code></td><td><span class="tag tag-red">HIGH</span></td><td>CWE-200</td><td><span class="red">OPEN</span></td></tr>
+    <tr><td><strong>M-1</strong></td><td>Credential files written without restrictive permissions</td><td><span class="tag tag-orange">MEDIUM</span></td><td>CWE-732</td><td><span class="red">OPEN</span></td></tr>
+    <tr><td><strong>M-2</strong></td><td>Auto-install via <code>curl | bash</code> (no checksum)</td><td><span class="tag tag-orange">MEDIUM</span></td><td>CWE-494</td><td><span class="red">OPEN</span></td></tr>
+    <tr><td><strong>M-4</strong></td><td>JSON body limit of 50 MB (memory exhaustion)</td><td><span class="tag tag-orange">MEDIUM</span></td><td>CWE-400</td><td><span class="red">OPEN</span></td></tr>
+    <tr><td><strong>M-5</strong></td><td>Error handler leaks internal details</td><td><span class="tag tag-orange">MEDIUM</span></td><td>CWE-209</td><td><span class="red">OPEN</span></td></tr>
+    <tr style="opacity:.6"><td colspan="5" class="muted" style="text-align:center">+ 7 Low/Informational findings (no rate limiting, ReDoS, health endpoint info leak, etc.)</td></tr>
+  </table>
+</div>
+
+<!-- ==================== SLIDE 5: What's Been Fixed ==================== -->
+<div class="slide">
+  <h2><span class="green glow-green">What's Been Fixed</span> So Far</h2>
+  <div class="card-grid">
+    <div class="severity-card fixed">
+      <h3><span class="green">✓</span> Zombie Process Accumulation</h3>
+      <p class="small">Issue #737 — ProcessRegistry with PID capture, orphan reaper (every 30s), stale session reaper (every 2min), hard cap of 10 processes, SIGKILL escalation after 5s timeout.</p>
+      <p class="small muted" style="margin-top:8px">Commit 5d79bb7 (Feb 18) + 80a8c90 (Mar 16)</p>
+    </div>
+    <div class="severity-card fixed">
+      <h3><span class="green">✓</span> CorpusStore Path Traversal</h3>
+      <p class="small">Proper two-layer defense added: alphanumeric regex allowlist + <code>startsWith</code> containment check after <code>resolve()</code>. <strong>But only for CorpusStore — not MCP tools.</strong></p>
+      <p class="small muted" style="margin-top:8px">CHANGELOG v12.1.0</p>
+    </div>
+    <div class="severity-card fixed">
+      <h3><span class="green">✓</span> Admin Endpoint Protection</h3>
+      <p class="small"><code>requireLocalhost</code> middleware added to <code>/api/admin/restart</code>, <code>/api/admin/shutdown</code>, <code>/api/admin/doctor</code> — IP-based guard.</p>
+    </div>
+    <div class="severity-card fixed">
+      <h3><span class="green">✓</span> CORS Localhost Restriction</h3>
+      <p class="small">CORS policy restricts browser origins to <code>localhost</code> / <code>127.0.0.1</code> only. Does NOT block <code>curl</code>, scripts, or local malware.</p>
+    </div>
+  </div>
+  <p style="margin-top:24px" class="muted small">While these mitigations are welcome, the most critical findings from the audit remain open ↓</p>
+</div>
+
+<!-- ==================== SLIDE 6: What's Still Open ==================== -->
+<div class="slide">
+  <h2><span class="red glow-red">What's Still Open</span></h2>
+  <div class="card-grid" style="max-width:1000px">
+    <div class="severity-card critical">
+      <h3>🔴 C-1: Path Traversal</h3>
+      <p class="small"><code>smart_unfold</code> and <code>smart_outline</code> accept any file path. A compromised MCP session can read <code>/etc/passwd</code>, <code>~/.ssh/id_rsa</code>, or any file on disk.</p>
+      <p style="margin-top:8px"><span class="tag tag-red">CWE-22 · UNPATCHED</span></p>
+    </div>
+    <div class="severity-card critical">
+      <h3>🔴 C-2: No API Authentication</h3>
+      <p class="small">Zero bearer token, API key, or session auth on any non-admin endpoint. Any local process can exfiltrate all observations, inject false memories, or extract API keys.</p>
+      <p style="margin-top:8px"><span class="tag tag-red">UNPATCHED</span></p>
+    </div>
+    <div class="severity-card critical">
+      <h3>🔴 C-4: Cleartext API Keys</h3>
+      <p class="small"><code>GET /api/settings</code> returns Gemini, OpenRouter, and Anthropic API keys in cleartext. Combined with C-2, any local process can steal them.</p>
+      <p style="margin-top:8px"><span class="tag tag-red">CWE-200 · UNPATCHED</span></p>
+    </div>
+    <div class="severity-card medium">
+      <h3>🟡 Supply-Chain Risk</h3>
+      <p class="small">Single maintainer · <code>curl | bash</code> install · <code>2fa: false</code> on npm · pre-1.0 SDK dependency · No SBOM · AI-modified code incident (v12.1.4)</p>
+      <p style="margin-top:8px"><span class="tag tag-orange">STRUCTURAL</span></p>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== SLIDE 7: The Vulnerability Deep Dive ==================== -->
+<div class="slide">
+  <h2><span class="red">C-1 Deep Dive:</span> Path Traversal</h2>
+  <p style="margin-bottom:16px">Both <code>smart_unfold</code> and <code>smart_outline</code> resolve the path but <strong>never check boundaries</strong>:</p>
+  <pre><span class="muted">// src/servers/mcp-server.ts — VULNERABLE CODE</span>
+
+handler: async (args) => {
+  const filePath = <span class="cyan">resolve</span>(args.file_path);       <span class="red">// ← normalizes, does NOT restrict</span>
+  const content = await <span class="cyan">readFile</span>(filePath, 'utf-8'); <span class="red">// ← reads ANY file on disk</span>
+  const unfolded = unfoldSymbol(content, filePath, args.symbol_name);
+  // ...
+}</pre>
+  <p style="margin-top:16px;margin-bottom:12px">Meanwhile, <code>CorpusStore</code> in the <em>same project</em> does it correctly:</p>
+  <pre><span class="muted">// CorpusStore.getFilePath() — PROPERLY GUARDED</span>
+
+private getFilePath(name: string): string {
+  const safeName = this.<span class="green">validateCorpusName</span>(name);    <span class="green">// ← regex allowlist</span>
+  const resolved = path.resolve(this.corporaDir, safeName);
+  if (!resolved.<span class="green">startsWith</span>(path.resolve(this.corporaDir) + path.sep)) {
+    throw new Error('Invalid corpus name');           <span class="green">// ← containment check</span>
+  }
+  return resolved;
+}</pre>
+</div>
+
+<!-- ==================== SLIDE 8: Risk Scenarios ==================== -->
+<div class="slide">
+  <h2><span class="orange">Risk Scenarios</span></h2>
+  <div class="card-grid" style="max-width:1050px">
+    <div class="severity-card critical">
+      <h3>💀 Scenario 1: Prompt Injection</h3>
+      <p class="small">A malicious repo contains a crafted comment that tricks Claude into calling <code>smart_unfold(file_path="~/.ssh/id_rsa")</code>. Private keys are returned in the response and may be exfiltrated via subsequent tool calls.</p>
+    </div>
+    <div class="severity-card critical">
+      <h3>🕵️ Scenario 2: Local Process Espionage</h3>
+      <p class="small">Malware or a rogue npm package calls <code>http://127.0.0.1:37777/api/settings</code> to steal API keys, then <code>/api/search</code> to exfiltrate all stored observations — code, decisions, business logic.</p>
+    </div>
+    <div class="severity-card critical">
+      <h3>🧪 Scenario 3: Memory Poisoning</h3>
+      <p class="small">An attacker POSTs fake observations via the unauthenticated API. Claude trusts injected "memories" in future sessions, potentially introducing backdoors or wrong decisions.</p>
+    </div>
+    <div class="severity-card medium">
+      <h3>🌐 Scenario 4: Network Exposure</h3>
+      <p class="small">Developer sets <code>CLAUDE_MEM_WORKER_HOST=0.0.0.0</code> for Docker. The entire API is now on the network. On shared WiFi or corporate LAN, anyone can access all data.</p>
+    </div>
+  </div>
+  <p style="margin-top:20px" class="small muted">DataCamp (Mar 30, 2026): "claude-mem should be treated as unsafe on shared machines, cloud VMs, or environments with secrets."</p>
+</div>
+
+<!-- ==================== SLIDE 9: ESL Fix ==================== -->
+<div class="slide" style="background:radial-gradient(ellipse at 50% 40%,rgba(173,255,47,.06) 0%,transparent 60%)">
+  <img src="ESL-AI-LOGOS.png" alt="ESL" class="esl-logo" style="height:clamp(40px,6vw,70px)">
+  <h2><span class="green glow-green">ESL Security Patch</span></h2>
+  <p style="margin-bottom:20px">Engineering Software Lab — creator of AI security tools — has developed and published a <strong>local patch</strong> that mitigates the path traversal vulnerability (C-1).</p>
+  <pre><span class="muted">// ESL Patch: Path containment guard injected before readFile()</span>
+
+handler: async (args) => {
+  const filePath = resolve(args.file_path);
+<span class="line-add">+ const cwd = resolve(process.cwd());</span>
+<span class="line-add">+ if (!filePath.startsWith(cwd + sep) && filePath !== cwd) {</span>
+<span class="line-add">+   throw new Error("Path traversal blocked: " + filePath + " is outside " + cwd);</span>
+<span class="line-add">+ }</span>
+  const content = await readFile(filePath, 'utf-8');
+  // ... rest of handler unchanged
+}</pre>
+  <p style="margin-top:16px" class="small">Applied to both <code>smart_unfold</code> and <code>smart_outline</code> handlers in the compiled <code>mcp-server.cjs</code></p>
+</div>
+
+<!-- ==================== SLIDE 10: How to Apply ==================== -->
+<div class="slide">
+  <h2><span class="cyan glow-cyan">How to Apply the Fix</span></h2>
+  <div class="card-grid" style="grid-template-columns:1fr 1fr;max-width:950px">
+    <div class="severity-card" style="border-left-color:var(--blue)">
+      <h3>🪟 Windows (PowerShell)</h3>
+      <pre style="margin-top:8px;font-size:clamp(11px,1vw,14px)">git clone https://github.com/
+  zuwasi/claude-mem-security-fix
+
+cd claude-mem-security-fix
+
+.\apply_patch.ps1</pre>
+    </div>
+    <div class="severity-card" style="border-left-color:var(--green)">
+      <h3>🍎 macOS / Linux</h3>
+      <pre style="margin-top:8px;font-size:clamp(11px,1vw,14px)">git clone https://github.com/
+  zuwasi/claude-mem-security-fix
+
+cd claude-mem-security-fix
+
+chmod +x apply_patch.sh
+./apply_patch.sh</pre>
+    </div>
+  </div>
+  <div class="card" style="margin-top:20px;border-left:4px solid var(--orange)">
+    <h3>⚠️ Important Notes</h3>
+    <p class="small" style="text-align:left">• The patch is <strong>overwritten on plugin updates</strong> — re-run after <code>npm update -g claude-mem</code><br>
+    • Restart Claude Code after applying for the fix to take effect<br>
+    • Run <code>.\verify_patch.ps1</code> or <code>./verify_patch.sh</code> to confirm 2 guards are present<br>
+    • This fixes C-1 (path traversal) only — C-2/C-4 require upstream changes</p>
+  </div>
+</div>
+
+<!-- ==================== SLIDE 11: Verify ==================== -->
+<div class="slide">
+  <h2><span class="green">Verify</span> the Patch</h2>
+  <pre style="max-width:800px"><span class="muted"># PowerShell — should return 2 matches</span>
+<span class="cyan">Select-String</span> "Path traversal blocked" `
+  "$env:APPDATA\npm\node_modules\claude-mem\plugin\scripts\mcp-server.cjs"
+
+<span class="muted"># Expected output:</span>
+<span class="green">mcp-server.cjs:217: ... Path traversal blocked ...  (smart_unfold)</span>
+<span class="green">mcp-server.cjs:221: ... Path traversal blocked ...  (smart_outline)</span></pre>
+  <div class="card" style="margin-top:24px;max-width:800px;border-left:4px solid var(--green)">
+    <h3 style="margin-bottom:8px"><span class="green">✓</span> What happens after patching:</h3>
+    <table style="font-size:clamp(11px,1.1vw,14px)">
+      <tr><td><code>smart_unfold("./src/index.ts", "main")</code></td><td><span class="green">✓ Allowed</span> — within project</td></tr>
+      <tr><td><code>smart_unfold("/etc/passwd", "x")</code></td><td><span class="red">✗ Blocked</span> — outside cwd</td></tr>
+      <tr><td><code>smart_outline("../../.ssh/id_rsa")</code></td><td><span class="red">✗ Blocked</span> — path traversal</td></tr>
+      <tr><td><code>smart_outline("./lib/utils.py")</code></td><td><span class="green">✓ Allowed</span> — within project</td></tr>
+    </table>
+  </div>
+</div>
+
+<!-- ==================== SLIDE 12: Recommendations ==================== -->
+<div class="slide">
+  <h2><span class="yellow">Recommendations</span></h2>
+  <div class="card-grid" style="max-width:1050px">
+    <div class="severity-card" style="border-left-color:var(--red)">
+      <h3>🚨 Immediate (Do Now)</h3>
+      <p class="small" style="text-align:left">
+        1. Apply ESL path traversal patch<br>
+        2. Never set <code>CLAUDE_MEM_WORKER_HOST=0.0.0.0</code><br>
+        3. Don't run claude-mem on machines with production secrets or customer data<br>
+        4. Pin your claude-mem version after patching
+      </p>
+    </div>
+    <div class="severity-card" style="border-left-color:var(--orange)">
+      <h3>🔒 Short-Term</h3>
+      <p class="small" style="text-align:left">
+        1. Add Windows Firewall rule blocking port 37777 inbound<br>
+        2. Audit <code>~/.claude-mem/settings.json</code> for exposed API keys<br>
+        3. Run <code>verify_patch.ps1</code> after each plugin update<br>
+        4. Consider containerizing claude-mem for isolation
+      </p>
+    </div>
+    <div class="severity-card" style="border-left-color:var(--green)">
+      <h3>✅ Long-Term</h3>
+      <p class="small" style="text-align:left">
+        1. Evaluate if you need claude-mem at all (Amp Code provides built-in threads and context)<br>
+        2. Wait for upstream to add API authentication (C-2)<br>
+        3. Monitor Issue #1251 for official security response<br>
+        4. Consider alternative memory solutions
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== SLIDE 13: ESL Closing ==================== -->
+<div class="slide" style="background:radial-gradient(ellipse at 50% 40%,rgba(0,119,255,.08) 0%,transparent 60%)">
+  <img src="ESL-AI-LOGOS.png" alt="Engineering Software Lab" class="esl-logo">
+  <h2 style="margin-bottom:12px"><span class="cyan glow-cyan">Engineering Software Lab</span></h2>
+  <p style="margin-bottom:24px">Creator of AI security tools — protecting teams from emerging AI supply-chain threats</p>
+  <div class="card" style="max-width:700px;text-align:center;border:1px solid rgba(0,255,238,.15)">
+    <h3 style="margin-bottom:12px">📦 Get the ESL Security Patch</h3>
+    <p style="margin-bottom:12px"><a href="https://github.com/zuwasi/claude-mem-security-fix" style="color:var(--cyan);font-size:clamp(14px,1.5vw,20px);font-family:'JetBrains Mono',monospace;word-break:break-all">github.com/zuwasi/claude-mem-security-fix</a></p>
+    <p class="small muted">Automated patch scripts for Windows &amp; macOS/Linux · Verification tools · Full vulnerability report</p>
+  </div>
+  <div style="margin-top:28px;display:flex;gap:16px;flex-wrap:wrap;justify-content:center">
+    <span class="tag tag-cyan">AI Security</span>
+    <span class="tag tag-purple">SBOM Analysis</span>
+    <span class="tag tag-green">Vulnerability Research</span>
+    <span class="tag tag-orange">Supply-Chain Protection</span>
+  </div>
+  <p class="small muted" style="margin-top:32px">Original audit: CheswickDEV · Issue #1251 · Feb 26, 2026<br>ESL patch &amp; advisory: April 2026</p>
+</div>
+
+</div><!-- /deck -->
+
+<!-- Navigation -->
+<button class="nav-btn hidden" id="prev">&#8249;</button>
+<button class="nav-btn" id="next">&#8250;</button>
+<div class="progress" id="progress"></div>
+<div class="counter" id="counter"></div>
+<div class="swipe-hint" id="hint">← Swipe to navigate →</div>
+
+<script>
+const deck=document.getElementById('deck'),
+  slides=[...deck.children],
+  prev=document.getElementById('prev'),
+  next=document.getElementById('next'),
+  progress=document.getElementById('progress'),
+  counter=document.getElementById('counter'),
+  hint=document.getElementById('hint');
+let cur=0,tx0=0,mx0=0,dragging=!1;
+
+function go(i){
+  cur=Math.max(0,Math.min(i,slides.length-1));
+  deck.style.transform=`translateX(-${cur*100}vw)`;
+  prev.classList.toggle('hidden',cur===0);
+  next.classList.toggle('hidden',cur===slides.length-1);
+  progress.style.width=((cur+1)/slides.length*100)+'%';
+  counter.textContent=`${cur+1} / ${slides.length}`;
+  slides.forEach((s,j)=>s.classList.toggle('active',j===cur));
+  if(cur>0)hint.style.display='none';
+}
+
+prev.onclick=()=>go(cur-1);
+next.onclick=()=>go(cur+1);
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key===' ')go(cur+1);
+  if(e.key==='ArrowLeft')go(cur-1);
+});
+
+deck.addEventListener('touchstart',e=>{tx0=e.changedTouches[0].screenX},{passive:true});
+deck.addEventListener('touchend',e=>{let d=e.changedTouches[0].screenX-tx0;if(Math.abs(d)>50){d<0?go(cur+1):go(cur-1)}});
+
+deck.addEventListener('mousedown',e=>{mx0=e.screenX;dragging=!0});
+deck.addEventListener('mouseup',e=>{if(!dragging)return;dragging=!1;let d=e.screenX-mx0;if(Math.abs(d)>50){d<0?go(cur+1):go(cur-1)}});
+
+go(0);
+</script>
+</body>
+</html>
