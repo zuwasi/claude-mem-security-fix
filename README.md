@@ -113,6 +113,13 @@ This was a confirmed bug (Issue #737 — user reported 155 processes, 51 GB RAM)
 
 ---
 
+## Upstream Pull Request
+
+ESL has submitted a pull request to fix this upstream:
+**[fix: add path traversal prevention to smart_unfold and smart_outline (CWE-22)](https://github.com/thedotmack/claude-mem/pulls?q=is%3Apr+author%3Azuwasi)** → `thedotmack/claude-mem`
+
+Until the PR is merged, apply the local patch below.
+
 ## How to Apply the Fix
 
 See **[APPLY_FIX.md](APPLY_FIX.md)** for step-by-step instructions and the patch script.
